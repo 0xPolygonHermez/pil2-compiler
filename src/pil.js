@@ -132,7 +132,7 @@ async function run() {
     let field;
     try {
         const source = fs.existsSync(fullFileName) ? fs.readFileSync(fullFileName, 'utf8') : '';
-        // --prime and -p are aliases of --field (as circom), only one field could be given
+        // --prime and -p are aliases of --field, only one field could be given
         if (Array.isArray(argv.field)) {
             throw new Error(`only one field could be specified with --field, --prime or -p, but ${argv.field.length} were given: ${argv.field.join(', ')}`);
         }

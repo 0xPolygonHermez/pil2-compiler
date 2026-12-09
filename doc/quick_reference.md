@@ -1343,7 +1343,7 @@ numbers with `+ - * **` and parentheses, and it must be an odd prime.
 #pragma field 0x7F000001                   // anonymous prime
 ```
 
-Without `--field` (or its aliases `--prime` and `-p`, as circom) the first declared field is used. With `--field` the field is selected by
+Without `--field` (or its aliases `--prime` and `-p`) the first declared field is used. With `--field` the field is selected by
 name or by value, and it must be one of the declared ones. A pil without `#pragma field`
 takes `--field` as a known name or any prime value, and Goldilocks by default.
 
@@ -1356,8 +1356,8 @@ Known fields (names are case insensitive):
 | `koalabear` | `2^31 - 2^24 + 1` (`0x7F000001`) | |
 | `goldilocks` | `2^64 - 2^32 + 1` | default |
 | `bn128`, `bn254` | scalar field of BN254 | aliases of the same field |
-| `bls12_381`, `bls12381` | scalar field of BLS12-381 | `bls12381` is the circom name |
-| `bls12_377`, `bls12377` | scalar field of BLS12-377 | 2-adicity 47, `bls12377` is the circom name |
+| `bls12_381`, `bls12381` | scalar field of BLS12-381 | |
+| `bls12_377`, `bls12377` | scalar field of BLS12-377 | 2-adicity 47 |
 | `grumpkin` | scalar field of Grumpkin (base field of BN254) | 2-adicity 1 |
 | `secq256r1` | scalar field of secq256r1 (base field of P-256) | 2-adicity 1 |
 

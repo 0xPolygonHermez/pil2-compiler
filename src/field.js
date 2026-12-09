@@ -36,8 +36,8 @@ const KNOWN_FIELDS = {
 // other names of the known fields: alias => name
 const FIELD_ALIASES = {
     bn254: 'bn128',
-    bls12381: 'bls12_381',      // circom name
-    bls12377: 'bls12_377',      // circom name
+    bls12381: 'bls12_381',
+    bls12377: 'bls12_377',
 };
 const DEFAULT_FIELD = 'goldilocks';
 

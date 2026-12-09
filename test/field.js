@@ -114,7 +114,6 @@ describe('Field', function () {
             assert.equal(resolveField('babybear', BODY).prime, BABYBEAR);
             assert.equal(resolveField('koalabear', BODY).prime, KOALABEAR);
             assert.equal(resolveField('bls12_381', BODY).prime, 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001n);
-            // same values as circom (--prime bls12377, grumpkin, secq256r1)
             assert.equal(resolveField('bls12_377', BODY).prime, 8444461749428370424248824938781546531375899335154063827935233455917409239041n);
             assert.equal(resolveField('grumpkin', BODY).prime, 21888242871839275222246405745257275088696311157297823662689037894645226208583n);
             assert.equal(resolveField('secq256r1', BODY).prime, 115792089210356248762697446949407573530086143415290314195533631308867097853951n);
@@ -124,17 +123,12 @@ describe('Field', function () {
             assert.equal(resolveField('bn254', BODY).prime, BN128);
             assert.equal(resolveField(undefined, '#pragma field bn254\n' + BODY).prime, BN128);
         });
-        it('takes the circom names of bls12_381 and bls12_377 as aliases', function () {
+        it('takes bls12381 and bls12377 as aliases of bls12_381 and bls12_377', function () {
             assert.equal(resolveField('bls12381', BODY).prime, KNOWN_FIELDS.bls12_381);
             assert.equal(resolveField('bls12377', BODY).prime, KNOWN_FIELDS.bls12_377);
             assert.equal(resolveField('bls12381', '#pragma field bls12_381\n#pragma field goldilocks\n' + BODY).prime, KNOWN_FIELDS.bls12_381);
             assert.equal(resolveField(undefined, '#pragma field bls12377\n#pragma field bls12_377\n' + BODY).prime, KNOWN_FIELDS.bls12_377);
             assert.throws(() => resolveField(undefined, '#pragma field bls12381 0x78000001\n' + BODY), /bls12381 \(alias of bls12_381\)/);
-        });
-        it('accepts every circom prime name', function () {
-            for (const name of ['bn128', 'bls12381', 'bls12377', 'goldilocks', 'grumpkin', 'secq256r1']) {
-                assert.isTrue(isPrime(resolveField(name, BODY).prime), name);
-            }
         });
         it('selects a declared field by any of its aliases', function () {
             assert.equal(resolveField('bn254', '#pragma field bn128\n#pragma field goldilocks\n' + BODY).prime, BN128);

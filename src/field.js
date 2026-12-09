@@ -146,7 +146,11 @@ function isPrime(n) {
     return true;
 }
 
+// the known fields are primes, checked by the tests (test/field.js), not on each compilation
+const KNOWN_PRIMES = new Set(Object.values(KNOWN_FIELDS));
+
 function checkPrime(prime, where) {
+    if (KNOWN_PRIMES.has(prime)) return prime;
     if (prime <= 2n || !isPrime(prime)) {
         throw new Error(`field ${prime} (${hex(prime)}) is not an odd prime ${where}`);
     }

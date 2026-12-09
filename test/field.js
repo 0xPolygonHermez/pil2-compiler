@@ -117,6 +117,7 @@ describe('Field', function () {
             assert.equal(resolveField('bls12_377', BODY).prime, 8444461749428370424248824938781546531375899335154063827935233455917409239041n);
             assert.equal(resolveField('grumpkin', BODY).prime, 21888242871839275222246405745257275088696311157297823662689037894645226208583n);
             assert.equal(resolveField('secq256r1', BODY).prime, 115792089210356248762697446949407573530086143415290314195533631308867097853951n);
+            // the compiler doesn't check the primality of the known fields, this is the check
             for (const [name, prime] of Object.entries(KNOWN_FIELDS)) assert.isTrue(isPrime(prime), name);
         });
         it('takes bn254 as an alias of bn128', function () {

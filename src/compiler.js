@@ -100,6 +100,9 @@ class Compiler {
         }
         const [_src, fileDir, fullFileName, relativeFileName] = this.loadSource(fileName, isMain, options);
         this.relativeToFullFilename[relativeFileName] = fullFileName;
+        if (isMain) {
+            this.mainRelativeFileName = relativeFileName;
+        }
 
         const preSrc = options.preSrc ?? '';
         const postSrc = options.postSrc ?? '';

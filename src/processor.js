@@ -582,6 +582,18 @@ module.exports = class Processor {
                 value.dump('*************** PRAGMA '+Context.sourceRef+' ***************');
                 break;
             }
+            case 'field': {
+                // the field is chosen before the compilation (field.js), here only checks that this
+                // pragma was one of the ones seen there, at the beginning of the main pil
+                const parts = (st.debug ?? '').split(':');
+                const file = parts.slice(0, -3).join(':');
+                const line = Number(parts[parts.length - 3]);
+                const lines = (Context.config.field ?? {}).pragmaLines ?? [];
+                if (file !== this.compiler.mainRelativeFileName || !lines.includes(line)) {
+                    throw new Error(`#pragma field only could be used at the beginning of the main pil, before any statement, at ${st.debug ?? Context.sourceRef}`);
+                }
+                break;
+            }
             case 'test': {
                 Context.tests.active = true;
                 Context.tests.fail = Context.tests.fail ?? 0;

@@ -1,0 +1,242 @@
+const { assert } = require('chai');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const protobuf = require('protobufjs');
+const { resolveField, parseFieldValue, isPrime, KNOWN_FIELDS } = require('../src/field.js');
+
+// The prime field comes from --field (a known name, a prime value or a name declared by the pil) and
+// from the `#pragma field` lines at the beginning of the main pil.
+
+const GOLDILOCKS = KNOWN_FIELDS.goldilocks;
+const BN128 = KNOWN_FIELDS.bn128;
+const M31 = 2n ** 31n - 1n;
+const BABYBEAR = 0x78000001n;
+const KOALABEAR = 0x7f000001n;
+
+const BODY = 'airtemplate A(int N = 2**4) { col witness a; col fixed L = [1,0...]; a * (1 - a) === 0; } airgroup G { A(); }\n';
+const MULTI = '// supported fields\n#pragma message fields\n#pragma field m31 2**31 - 1\n#pragma field bb 0x78000001\n#pragma field goldilocks\n' + BODY;
+
+const TMP = path.join(__dirname, '..', 'tmp', 'field');
+
+function compile(name, source, args = [], extraFiles = {}) {
+    fs.mkdirSync(TMP, { recursive: true });
+    for (const [file, content] of Object.entries(extraFiles)) {
+        fs.writeFileSync(path.join(TMP, file), content);
+    }
+    const pil = path.join(TMP, `${name}.pil`);
+    const pilout = path.join(TMP, `${name}.pilout`);
+    fs.writeFileSync(pil, source);
+    const compiler = path.join(__dirname, '..', 'src', 'pil.js');
+    try {
+        const output = execFileSync(process.execPath, [compiler, pil, '-o', pilout, ...args], { encoding: 'utf8', stdio: 'pipe' });
+        return { ok: true, output, pilout };
+    } catch (error) {
+        return { ok: false, output: (error.stdout || '') + (error.stderr || '') };
+    }
+}
+
+function baseField(pilout) {
+    const PilOut = protobuf.loadSync(path.join(__dirname, '..', 'src', 'pilout.proto')).lookupType('PilOut');
+    const buf = PilOut.decode(fs.readFileSync(pilout)).baseField;
+    let value = 0n;
+    for (const byte of buf) value = (value << 8n) | BigInt(byte);
+    return value;
+}
+
+describe('Field', function () {
+    describe('values', function () {
+        it('parses decimal, hexadecimal and expressions', function () {
+            assert.equal(parseFieldValue('2147483647'), M31);
+            assert.equal(parseFieldValue('0x7FFFFFFF'), M31);
+            assert.equal(parseFieldValue('2**31 - 1'), M31);
+            assert.equal(parseFieldValue('2**64 - 2**32 + 1'), GOLDILOCKS);
+            assert.equal(parseFieldValue('15 * 2**27 + 1'), BABYBEAR);
+            assert.equal(parseFieldValue('(2**7 - 1) * 2**24 + 1'), KOALABEAR);
+        });
+        it('refuses malformed values', function () {
+            assert.throws(() => parseFieldValue('2**'), /invalid field value/);
+            assert.throws(() => parseFieldValue('2 3'), /invalid field value/);
+            assert.throws(() => parseFieldValue('(2'), /missing \)/);
+        });
+        it('checks primality', function () {
+            for (const p of [3n, M31, BABYBEAR, KOALABEAR, GOLDILOCKS, BN128]) assert.isTrue(isPrime(p), String(p));
+            for (const n of [1n, 9n, 561n, 2n ** 64n + 1n, BN128 + 2n]) assert.isFalse(isPrime(n), String(n));
+        });
+    });
+
+    describe('selection', function () {
+        it('is goldilocks without --field nor pragmas', function () {
+            assert.equal(resolveField(undefined, BODY).prime, GOLDILOCKS);
+        });
+        it('takes a known name or a prime value on --field', function () {
+            assert.equal(resolveField('bn128', BODY).prime, BN128);
+            assert.equal(resolveField('BN128', BODY).prime, BN128);
+            assert.equal(resolveField('0x7F000001', BODY).prime, KOALABEAR);
+            assert.equal(resolveField('2130706433', BODY).prime, KOALABEAR);
+            assert.equal(resolveField('0xFFFFFFFF00000001', BODY).name, 'goldilocks');
+        });
+        it('refuses unknown names and values that are not odd primes', function () {
+            assert.throws(() => resolveField('foo', BODY), /unknown field "foo"/);
+            assert.throws(() => resolveField('12', BODY), /not an odd prime/);
+            assert.throws(() => resolveField('2', BODY), /not an odd prime/);
+        });
+        it('takes the first field declared when there is no --field', function () {
+            const field = resolveField(undefined, MULTI, 'multi.pil');
+            assert.equal(field.name, 'm31');
+            assert.equal(field.prime, M31);
+            assert.deepEqual(field.pragmaLines, [3, 4, 5]);
+        });
+        it('selects a declared field by name or by value', function () {
+            assert.equal(resolveField('bb', MULTI).prime, BABYBEAR);
+            assert.equal(resolveField('BB', MULTI).prime, BABYBEAR);
+            assert.equal(resolveField('goldilocks', MULTI).prime, GOLDILOCKS);
+            assert.equal(resolveField('2147483647', MULTI).name, 'm31');
+        });
+        it('refuses a --field that the pil does not declare', function () {
+            assert.throws(() => resolveField('bn128', MULTI), /isn't one of the fields declared/);
+            assert.throws(() => resolveField('0x7F000001', MULTI), /isn't one of the fields declared/);
+        });
+        it('accepts an anonymous prime on the pragma', function () {
+            const field = resolveField(undefined, '#pragma field 0x7F000001\n' + BODY);
+            assert.equal(field.prime, KOALABEAR);
+            assert.isFalse(field.name);
+        });
+        it('ignores pragmas inside comments and strings', function () {
+            const source = '/* #pragma field 7 */\n// #pragma field 11\n' + BODY + 'string s = "#pragma field 13";\n';
+            assert.equal(resolveField(undefined, source).prime, GOLDILOCKS);
+        });
+    });
+
+    describe('known fields and aliases', function () {
+        it('knows the typical fields by name', function () {
+            assert.equal(resolveField('mersenne31', BODY).prime, M31);
+            assert.equal(resolveField('babybear', BODY).prime, BABYBEAR);
+            assert.equal(resolveField('koalabear', BODY).prime, KOALABEAR);
+            assert.equal(resolveField('bls12_381', BODY).prime, 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001n);
+            // same values as circom (--prime bls12377, grumpkin, secq256r1)
+            assert.equal(resolveField('bls12_377', BODY).prime, 8444461749428370424248824938781546531375899335154063827935233455917409239041n);
+            assert.equal(resolveField('grumpkin', BODY).prime, 21888242871839275222246405745257275088696311157297823662689037894645226208583n);
+            assert.equal(resolveField('secq256r1', BODY).prime, 115792089210356248762697446949407573530086143415290314195533631308867097853951n);
+            for (const [name, prime] of Object.entries(KNOWN_FIELDS)) assert.isTrue(isPrime(prime), name);
+        });
+        it('takes bn254 as an alias of bn128', function () {
+            assert.equal(resolveField('bn254', BODY).prime, BN128);
+            assert.equal(resolveField(undefined, '#pragma field bn254\n' + BODY).prime, BN128);
+        });
+        it('takes the circom names of bls12_381 and bls12_377 as aliases', function () {
+            assert.equal(resolveField('bls12381', BODY).prime, KNOWN_FIELDS.bls12_381);
+            assert.equal(resolveField('bls12377', BODY).prime, KNOWN_FIELDS.bls12_377);
+            assert.equal(resolveField('bls12381', '#pragma field bls12_381\n#pragma field goldilocks\n' + BODY).prime, KNOWN_FIELDS.bls12_381);
+            assert.equal(resolveField(undefined, '#pragma field bls12377\n#pragma field bls12_377\n' + BODY).prime, KNOWN_FIELDS.bls12_377);
+            assert.throws(() => resolveField(undefined, '#pragma field bls12381 0x78000001\n' + BODY), /bls12381 \(alias of bls12_381\)/);
+        });
+        it('accepts every circom prime name', function () {
+            for (const name of ['bn128', 'bls12381', 'bls12377', 'goldilocks', 'grumpkin', 'secq256r1']) {
+                assert.isTrue(isPrime(resolveField(name, BODY).prime), name);
+            }
+        });
+        it('selects a declared field by any of its aliases', function () {
+            assert.equal(resolveField('bn254', '#pragma field bn128\n#pragma field goldilocks\n' + BODY).prime, BN128);
+            assert.equal(resolveField('BN128', '#pragma field goldilocks\n#pragma field bn254\n' + BODY).prime, BN128);
+        });
+        it('selects a known field declared with another name by its value', function () {
+            const field = resolveField('babybear', '#pragma field m31 2**31 - 1\n#pragma field bb 0x78000001\n' + BODY);
+            assert.equal(field.name, 'bb');
+            assert.equal(field.prime, BABYBEAR);
+        });
+        it('accepts the same known field declared again, by name or by another alias', function () {
+            const field = resolveField(undefined, '#pragma field bn128\n#pragma field bn254\n#pragma field BN128 ' + BN128 + '\n' + BODY);
+            assert.equal(field.name, 'bn128');
+            assert.equal(field.prime, BN128);
+            assert.deepEqual(field.pragmaLines, [1, 2, 3]);
+        });
+        it('refuses to redefine an alias with another value', function () {
+            assert.throws(() => resolveField(undefined, '#pragma field bn254 0x78000001\n' + BODY),
+                          /field bn254 \(alias of bn128\) is a known field .* could not be redefined/);
+            assert.throws(() => resolveField(undefined, '#pragma field babybear 2**31 - 1\n' + BODY), /could not be redefined/);
+            assert.equal(resolveField(undefined, '#pragma field bn254 ' + BN128 + '\n' + BODY).prime, BN128);
+        });
+    });
+
+    describe('pragma errors', function () {
+        it('must be before any statement', function () {
+            assert.throws(() => resolveField(undefined, 'int x = 1;\n#pragma field bb 0x78000001\n' + BODY, 'late.pil'),
+                          /beginning of the main pil.*late\.pil:2/);
+        });
+        it('refuses values that are not primes', function () {
+            assert.throws(() => resolveField(undefined, '#pragma field bad 15\n' + BODY), /not an odd prime/);
+        });
+        it('accepts a name declared again with the same value', function () {
+            const source = '#pragma field m31 2**31-1\n#pragma field bb 0x78000001\n#pragma field M31 0x7FFFFFFF\n' + BODY;
+            assert.deepEqual(resolveField(undefined, source).pragmaLines, [1, 2, 3]);
+            assert.equal(resolveField('m31', source).prime, M31);
+            assert.throws(() => resolveField('bn128', source), /declared on .*: m31 \(0x7FFFFFFF\), bb \(0x78000001\)$/);
+        });
+        it('refuses a name declared again with another value', function () {
+            assert.throws(() => resolveField(undefined, '#pragma field m31 2**31-1\n#pragma field M31 7\n' + BODY),
+                          /field M31 at .*:2 was already declared with value 0x7FFFFFFF .* could not be redeclared as 0x7/);
+        });
+        it('refuses to redefine a known field with another value', function () {
+            assert.throws(() => resolveField(undefined, '#pragma field goldilocks 7\n' + BODY), /could not be redefined/);
+            assert.equal(resolveField(undefined, '#pragma field goldilocks 2**64 - 2**32 + 1\n' + BODY).prime, GOLDILOCKS);
+        });
+        it('refuses unknown names without value', function () {
+            assert.throws(() => resolveField(undefined, '#pragma field m31\n' + BODY), /unknown field m31/);
+        });
+        it('refuses a pragma without arguments', function () {
+            assert.throws(() => resolveField(undefined, '#pragma field\n' + BODY), /without name or value/);
+        });
+    });
+
+    describe('compilation', function () {
+        this.timeout(30000);
+        it('writes the field of the pragma on the pilout', function () {
+            const result = compile('multi', MULTI);
+            assert.isTrue(result.ok, result.output);
+            assert.equal(baseField(result.pilout), M31);
+        });
+        it('writes the field selected with --field on the pilout', function () {
+            const result = compile('multi_bb', MULTI, ['--field', 'bb']);
+            assert.isTrue(result.ok, result.output);
+            assert.equal(baseField(result.pilout), BABYBEAR);
+        });
+        it('writes a prime given as value on --field', function () {
+            const result = compile('koalabear', BODY, ['--field', '0x7F000001']);
+            assert.isTrue(result.ok, result.output);
+            assert.equal(baseField(result.pilout), KOALABEAR);
+        });
+        it('compiles on a known field of more than 64 bits', function () {
+            const result = compile('grumpkin', BODY, ['--field', 'grumpkin']);
+            assert.isTrue(result.ok, result.output);
+            assert.equal(baseField(result.pilout), 21888242871839275222246405745257275088696311157297823662689037894645226208583n);
+        });
+        it('takes --prime and -p as aliases of --field', function () {
+            for (const option of ['--prime', '-p']) {
+                const result = compile('prime_alias', BODY, [option, 'babybear']);
+                assert.isTrue(result.ok, result.output);
+                assert.equal(baseField(result.pilout), BABYBEAR, option);
+            }
+        });
+        it('refuses more than one field', function () {
+            const result = compile('two_fields', BODY, ['--field', 'babybear', '-p', 'koalabear']);
+            assert.isFalse(result.ok);
+            assert.match(result.output, /only one field could be specified .* 2 were given: babybear, koalabear/);
+        });
+        it('compiles a pil that repeats a field declaration', function () {
+            const result = compile('repeated', '#pragma field goldilocks\n#pragma field bb 0x78000001\n#pragma field GOLDILOCKS\n' + BODY, ['--field', 'bb']);
+            assert.isTrue(result.ok, result.output);
+            assert.equal(baseField(result.pilout), BABYBEAR);
+        });
+        it('refuses a field pragma on an included file', function () {
+            const result = compile('include', 'require "field_child.pil";\n' + BODY, [], { 'field_child.pil': '#pragma field m31 2**31-1\n' });
+            assert.isFalse(result.ok);
+            assert.match(result.output, /#pragma field only could be used at the beginning of the main pil/);
+        });
+        it('reports an invalid --field', function () {
+            const result = compile('invalid', MULTI, ['--field', 'bn128']);
+            assert.isFalse(result.ok);
+            assert.match(result.output, /--field bn128 isn't one of the fields declared on invalid\.pil/);
+        });
+    });
+});

@@ -34,6 +34,12 @@ The field is Goldilocks (`p = 2^64 - 2^32 + 1`) by default. To compile for the s
 ```sh
 $ node src/pil.js <filename.pil> -o <filename.pilout> --field bn128
 ```
+Other known fields are `mersenne31`, `babybear`, `koalabear`, `bls12_381`, `bls12_377`, `grumpkin` and `secq256r1` (`bn254` is an alias of `bn128`, and `bls12381` and `bls12377`, the circom names, of `bls12_381` and `bls12_377`), see [Prime Field](doc/quick_reference.md#prime-field). Any other prime can be passed as its value, decimal or hexadecimal:
+```sh
+$ node src/pil.js <filename.pil> -o <filename.pilout> --field 0x78000001
+```
+`--prime` and `-p` are aliases of `--field`, the option names used by circom.
+The main pil can also declare the fields it supports with `#pragma field` at its beginning, as a known name, an anonymous prime or a named one (`#pragma field m31 2**31 - 1`). Then `--field` selects one of them by name or by value and, without `--field`, the first one is used (see [Pragmas](doc/quick_reference.md#prime-field)).
 Binary fixed files (`-O fixed-to-file`, `#pragma extern_fixed_file` and `#pragma fixed_dump` of a column with values of more than 64 bits) store each value as little-endian 64-bit limbs, as many as the field needs: one on a field of 64 bits or less, four on BN128.
 
 To size a fixed column for the field, instead of resizing it when its first value of more than 64 bits arrives, put `#pragma fixed_bytes field` before it (see [Pragmas](doc/quick_reference.md#pragmas)).

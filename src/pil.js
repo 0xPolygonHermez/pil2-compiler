@@ -7,6 +7,7 @@ const compile = require("./compiler.js");
 const ffjavascript = require("ffjavascript");
 const tty = require('tty');
 const assert = require('./assert.js');
+const { resolveField, fieldLabel } = require("./field.js");
 
 const OPTIONS = {
     'chrono-proto': { describe: 'activate time measuraments of protobuf generation steps'},
@@ -41,13 +42,6 @@ const OPTIONS = {
     // TODO: option to force witness name as snake_case and air, airtemplate, airgroup in CamelCase
 }
 
-// The prime fields the compiler knows, by the name --field takes. Goldilocks is the default; bn128
-// is the scalar field of BN128 (Ethereum's alt_bn128).
-const FIELDS = {
-    goldilocks: (1n << 64n) - (1n << 32n) + 1n,
-    bn128: 21888242871839275222246405745257275088548364400416034343698204186575808495617n,
-};
-
 const yargs = require("yargs").version(version)
     .usage("$0 <source.pil> <options>")
     .wrap(160)
@@ -58,7 +52,7 @@ const yargs = require("yargs").version(version)
     .option('o', { alias: 'output', describe: 'output pilout file. if filename is none, no pilout will be generated'})
     .option('n', { alias: 'name', describe: 'name of pilout (protobuf)'})
     .option('P', { alias: 'config', describe: 'pil configuration file (json format)'})
-    .option('field', { describe: 'prime field: goldilocks (default) or bn128, the scalar field of BN128', type: 'string'})
+    .option('field', { alias: ['prime', 'p'], describe: 'prime field: a known one (goldilocks (default), mersenne31, babybear, koalabear, bn128 or bn254, bls12_381, bls12_377, grumpkin, secq256r1), a prime value (decimal or 0x hex) or the name of a field declared with #pragma field', type: 'string'})
     .option('v', { alias: 'verbose', describe: 'verbose output'})
     .option('I', { alias: 'include', describe: 'include a pil (as adding a include on main pil)'})
     .option('l', { alias: 'lib', describe: 'include paths separated by ,'})
@@ -134,12 +128,22 @@ async function run() {
     if (argv.exec || argv.output === 'none') {
         config.protoOut = false;
     }
-    const fieldName = typeof argv.field === 'undefined' ? 'goldilocks' : String(argv.field).trim().toLowerCase();
-    if (!Object.prototype.hasOwnProperty.call(FIELDS, fieldName)) {
-        console.log(`\x1B[1;31mERROR:\x1B[0;31m unknown field "${argv.field}": use ${Object.keys(FIELDS).join(', ')}\x1B[0m`);
+    // the field is chosen before the compilation, from --field and the #pragma field of the main pil
+    let field;
+    try {
+        const source = fs.existsSync(fullFileName) ? fs.readFileSync(fullFileName, 'utf8') : '';
+        // --prime and -p are aliases of --field (as circom), only one field could be given
+        if (Array.isArray(argv.field)) {
+            throw new Error(`only one field could be specified with --field, --prime or -p, but ${argv.field.length} were given: ${argv.field.join(', ')}`);
+        }
+        field = resolveField(argv.field, source, path.basename(fullFileName));
+    } catch (e) {
+        console.log(`\x1B[1;31mERROR:\x1B[0;31m ${e.message}\x1B[0m`);
         process.exit(1);
     }
-    const F = new ffjavascript.F1Field(FIELDS[fieldName]);
+    config.field = field;
+    console.log(`> field \x1B[38;5;208m${fieldLabel(field)}\x1B[0m`);
+    const F = new ffjavascript.F1Field(field.prime);
 
     if (argv.lib) {
         config.includes = argv.lib.split(',');

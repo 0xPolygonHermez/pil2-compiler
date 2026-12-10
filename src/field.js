@@ -161,6 +161,13 @@ function hex(value) {
     return '0x' + value.toString(16).toUpperCase();
 }
 
+// the text of a pragma without the comments that follow it on its line. The pragma token takes
+// the whole line, comments included; a // comment ends the value, a /* */ one is skipped (an
+// unclosed one ends the value too). The values of a field have no '/'.
+function stripPragmaComments(text) {
+    return text.replace(/\/\*.*?\*\//g, ' ').replace(/\/\/.*$|\/\*.*$/, '');
+}
+
 // `#pragma field` of the main pil: fields as [{name, prime, line}] in declaration order, without
 // repetitions, and lines of all of them (repetitions included). Uses the lexer of the parser, so
 // comments and strings are skipped as the compiler does.
@@ -177,7 +184,7 @@ function scanFieldPragmas(source, sourceName = 'main pil') {
             statementFound = true;
             continue;
         }
-        const params = lexer.yytext.trim().split(/\s+/);
+        const params = stripPragmaComments(lexer.yytext).trim().split(/\s+/);
         if (params[0] !== 'field') continue;
         const line = lexer.yylloc.first_line;
         const where = `at ${sourceName}:${line}`;

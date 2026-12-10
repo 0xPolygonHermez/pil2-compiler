@@ -108,6 +108,22 @@ describe('Field', function () {
             const source = '/* #pragma field 7 */\n// #pragma field 11\n' + BODY + 'string s = "#pragma field 13";\n';
             assert.equal(resolveField(undefined, source).prime, GOLDILOCKS);
         });
+        it('accepts comments after a pragma, on its line', function () {
+            const source = '#pragma field m31 2**31 - 1   // named prime\n'
+                         + '#pragma field /* bb */ babybear/* x */\n'
+                         + '#pragma field 0x7F000001 /* open\n' + BODY;
+            const field = resolveField(undefined, source);
+            assert.equal(field.name, 'm31');
+            assert.equal(field.prime, M31);
+            assert.equal(resolveField('babybear', source).prime, BABYBEAR);
+            assert.equal(resolveField('0x7F000001', source).prime, KOALABEAR);
+            assert.throws(() => resolveField(undefined, '#pragma field // nothing\n' + BODY), /without name or value/);
+            // the example of doc/quick_reference.md compiles
+            const result = compile('pragma_comments', '#pragma field m31 2**31 - 1                // named prime\n'
+                                 + '#pragma field goldilocks                   // known field, by its name or an alias\n' + BODY);
+            assert.isTrue(result.ok, result.output);
+            assert.match(result.output, /field .*m31 \(0x7FFFFFFF\)/);
+        });
     });
 
     describe('known fields and aliases', function () {

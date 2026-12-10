@@ -29,10 +29,12 @@ function compile(name, source, args = [], extraFiles = {}) {
     fs.writeFileSync(pil, source);
     const compiler = path.join(__dirname, '..', 'src', 'pil.js');
     try {
-        const output = execFileSync(process.execPath, [compiler, pil, '-o', pilout, ...args], { encoding: 'utf8', stdio: 'pipe' });
+        // with a timeout, a compilation that never ends (as a sequence out of the field) fails
+        const output = execFileSync(process.execPath, [compiler, pil, '-o', pilout, ...args], { encoding: 'utf8', stdio: 'pipe', timeout: 20000 });
         return { ok: true, output, pilout };
     } catch (error) {
-        return { ok: false, output: (error.stdout || '') + (error.stderr || '') };
+        const timeout = error.signal === 'SIGTERM' ? 'TIMEOUT\n' : '';
+        return { ok: false, output: timeout + (error.stdout || '') + (error.stderr || '') };
     }
 }
 
@@ -232,6 +234,53 @@ describe('Field', function () {
             const result = compile('invalid', MULTI, ['--field', 'bn128']);
             assert.isFalse(result.ok);
             assert.match(result.output, /--field bn128 isn't one of the fields declared on invalid\.pil/);
+        });
+    });
+
+    // on a small field a value of a sequence could be greater than the prime: it was silently
+    // reduced and, on geometric sequences, the search of the last value never ended.
+    describe('sequences out of the field', function () {
+        this.timeout(60000);
+        const seqPil = (n, seq) => `airtemplate A(int N = 2**${n}) { col witness a; col fixed F = ${seq}; a * F === 0; } airgroup G { A(); }\n`;
+        const OUT = /Sequence value .* is out of the field, its absolute value must be smaller than the prime 2013265921 \(0x78000001\)/;
+        const refuse = (name, n, seq, field = 'babybear') => {
+            const result = compile(name, seqPil(n, seq), ['--field', field]);
+            assert.isFalse(result.ok, seq);
+            assert.notMatch(result.output, /^TIMEOUT/, seq);
+            return result.output;
+        };
+        const accept = (name, n, seq, field = 'babybear') => {
+            const result = compile(name, seqPil(n, seq), ['--field', field]);
+            assert.isTrue(result.ok, seq + '\n' + result.output);
+        };
+        it('refuses a geometric sequence whose last value is greater than the prime (it never ended)', function () {
+            assert.match(refuse('seq_geom_end', 6, '[1,2..*..2**31]...'), OUT);
+            assert.match(refuse('seq_geom_end_gl', 6, '[1,2..*..2**64]...', 'goldilocks'), /Sequence value 18446744073709551616 is out of the field/);
+        });
+        it('refuses values, limits and repeated values greater than the prime', function () {
+            assert.match(refuse('seq_list', 4, '[1,2013265921,3]...'), OUT);
+            assert.match(refuse('seq_range', 4, '[2013265919..2013265921]...'), OUT);
+            assert.match(refuse('seq_arith', 4, '[0,2**29..+..2**32]...'), OUT);
+            assert.match(refuse('seq_repeat', 4, '[2**31:4,0...]'), OUT);
+            assert.match(refuse('seq_neg', 4, '[-1,-2013265921,0]...'), OUT);
+        });
+        it('ends a geometric sequence whose ratio does not reach the last value', function () {
+            assert.match(refuse('seq_geom_ratio', 6, '[1,3..*..2**30]...'), /geometric seq calculation/);
+        });
+        it('accepts values inside the field', function () {
+            accept('seq_ok_geom', 6, '[1,2..*..2**30]...');
+            accept('seq_ok_pad', 5, '[1,2..*..2**30]...');
+            accept('seq_ok_range', 4, '[2013265919..2013265920]...');
+            accept('seq_ok_neg', 4, '[-1,-2013265920,0]...');
+            accept('seq_ok_gl', 6, '[1,2..*..]', 'goldilocks');
+        });
+        it('generates the padding values with field operations, without checking them', function () {
+            // powers of 2 in the field: from 2**31 they are reduced, as [1, PRIME - 2..*..] on big_fixed.pil
+            accept('seq_pad_geom', 6, '[1,2..*..]');
+            const src = 'airtemplate A(int N = 2**6) { col witness a; col fixed F = [1,2..*..]; a * F === 0;'
+                      + ' assert_eq(F[31], 2**31 - PRIME); assert_eq(F[63], 2**63 % PRIME); } airgroup G { A(); }\n';
+            const result = compile('seq_pad_values', src, ['--field', 'babybear']);
+            assert.isTrue(result.ok, result.output);
         });
     });
 });

@@ -242,7 +242,7 @@ describe('Field', function () {
     describe('sequences out of the field', function () {
         this.timeout(60000);
         const seqPil = (n, seq) => `airtemplate A(int N = 2**${n}) { col witness a; col fixed F = ${seq}; a * F === 0; } airgroup G { A(); }\n`;
-        const OUT = /Sequence value .* is out of the field, its absolute value must be smaller than the prime 2013265921 \(0x78000001\)/;
+        const OUT = /Sequence value .* is out of the field, it must be between -1006632960 and 2013265920 \(prime 2013265921, 0x78000001\)/;
         const refuse = (name, n, seq, field = 'babybear') => {
             const result = compile(name, seqPil(n, seq), ['--field', field]);
             assert.isFalse(result.ok, seq);
@@ -262,7 +262,10 @@ describe('Field', function () {
             assert.match(refuse('seq_range', 4, '[2013265919..2013265921]...'), OUT);
             assert.match(refuse('seq_arith', 4, '[0,2**29..+..2**32]...'), OUT);
             assert.match(refuse('seq_repeat', 4, '[2**31:4,0...]'), OUT);
-            assert.match(refuse('seq_neg', 4, '[-1,-2013265921,0]...'), OUT);
+            // more negative than -(prime-1)/2
+            assert.match(refuse('seq_neg', 4, '[-1,-1006632961,0]...'), OUT);
+            assert.match(refuse('seq_neg_range', 4, '[-1006632961..-1006632958]...'), OUT);
+            assert.match(refuse('seq_neg_p', 4, '[-2013265920,0]...'), OUT);
         });
         it('ends a geometric sequence whose ratio does not reach the last value', function () {
             assert.match(refuse('seq_geom_ratio', 6, '[1,3..*..2**30]...'), /geometric seq calculation/);
@@ -271,7 +274,8 @@ describe('Field', function () {
             accept('seq_ok_geom', 6, '[1,2..*..2**30]...');
             accept('seq_ok_pad', 5, '[1,2..*..2**30]...');
             accept('seq_ok_range', 4, '[2013265919..2013265920]...');
-            accept('seq_ok_neg', 4, '[-1,-2013265920,0]...');
+            accept('seq_ok_neg', 4, '[-1,-1006632960,0]...');
+            accept('seq_ok_max', 4, '[2013265920,0]...');
             accept('seq_ok_gl', 6, '[1,2..*..]', 'goldilocks');
         });
         it('generates the padding values with field operations, without checking them', function () {

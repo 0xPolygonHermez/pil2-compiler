@@ -203,6 +203,9 @@ describe('--field', function () {
     });
 
     it('refuses an unknown field, naming the known ones', () => {
-        assert.include(failure('field_unknown', ['--field', 'bn256']), 'unknown field "bn256": use goldilocks, bn128');
+        const output = failure('field_unknown', ['--field', 'bn256']);
+        assert.include(output, 'unknown field "bn256": use ');
+        assert.include(output, 'goldilocks');
+        assert.include(output, 'bn128 (bn254)');
     });
 });

@@ -1329,6 +1329,47 @@ private require "internal_utils.pil";
 
 Pragmas provide compiler directives:
 
+### Prime Field
+
+The fields a pil supports can be declared at the beginning of the **main** pil, before any
+statement (only other pragmas may precede them). Each one is a known field by its name, an
+anonymous prime, or a named prime. The value is decimal, hexadecimal or an expression of
+numbers with `+ - * **` and parentheses, and it must be an odd prime.
+
+```pil
+#pragma field m31 2**31 - 1                // named prime
+#pragma field babybear 0x78000001
+#pragma field goldilocks                   // known field, by its name or an alias
+#pragma field 0x7F000001                   // anonymous prime
+```
+
+Without `--field` (or its aliases `--prime` and `-p`) the first declared field is used. With `--field` the field is selected by
+name or by value, and it must be one of the declared ones. A pil without `#pragma field`
+takes `--field` as a known name or any prime value, and Goldilocks by default.
+
+Known fields (names are case insensitive):
+
+| Name | Prime | Notes |
+|------|-------|-------|
+| `mersenne31` | `2^31 - 1` | 2-adicity 1, only for circle STARKs |
+| `babybear` | `15 * 2^27 + 1` (`0x78000001`) | |
+| `koalabear` | `2^31 - 2^24 + 1` (`0x7F000001`) | |
+| `goldilocks` | `2^64 - 2^32 + 1` | default |
+| `bn128`, `bn254` | scalar field of BN254 | aliases of the same field |
+| `bls12_381`, `bls12381` | scalar field of BLS12-381 | |
+| `bls12_377`, `bls12377` | scalar field of BLS12-377 | 2-adicity 47 |
+| `grumpkin` | scalar field of Grumpkin (base field of BN254) | 2-adicity 1 |
+| `secq256r1` | scalar field of secq256r1 (base field of P-256) | 2-adicity 1 |
+
+A known field, or any of its aliases, can't be declared with another value. For compatibility a
+field can be declared again with the same name (or another alias of the same known field) as
+long as the value is the same; the repeated declaration is ignored. With another value it's an
+error. `--field` with a known name also selects a field
+declared with another name but with the same value (`#pragma field bb 0x78000001` is selected
+by `--field babybear`).
+`#pragma field` on an included file, or after a statement, is an error. The selected prime
+is available as `PRIME`.
+
 ### Debug and Profiling
 
 ```pil
